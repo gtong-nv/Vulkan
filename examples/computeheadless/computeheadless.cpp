@@ -1,5 +1,7 @@
 /*
-* Vulkan Example - Minimal headless compute example
+* Vulkan Example - Minimal headless compute example (STRESS TEST)
+*
+* This stress test version runs 20 cycles of VkInstance/VkDevice creation -> compute -> cleanup
 *
 * Copyright (C) 2017-2025 by Sascha Willems - www.saschawillems.de
 *
@@ -23,6 +25,8 @@
 #include <vector>
 #include <iostream>
 #include <algorithm>
+#include <chrono>
+#include <thread>
 
 #if (defined(VK_USE_PLATFORM_MACOS_MVK) || defined(VK_USE_PLATFORM_METAL_EXT))
 #define VK_ENABLE_BETA_EXTENSIONS
@@ -38,6 +42,9 @@ android_app* androidapp;
 #define DEBUG (!NDEBUG)
 
 #define BUFFER_ELEMENTS 32
+
+// Stress test configuration
+#define STRESS_TEST_CYCLES 20
 
 #if defined(VK_USE_PLATFORM_ANDROID_KHR)
 #define LOG(...) ((void)__android_log_print(ANDROID_LOG_INFO, "vulkanExample", __VA_ARGS__))
@@ -125,9 +132,9 @@ public:
 		return VK_SUCCESS;
 	}
 
-	VulkanExample()
+	// Initialize Vulkan instance and device
+	void initVulkan()
 	{
-		LOG("Running headless compute example\n");
 
 #if defined(VK_USE_PLATFORM_ANDROID_KHR)
 		LOG("loading vulkan lib");
@@ -310,7 +317,11 @@ public:
 		cmdPoolInfo.queueFamilyIndex = queueFamilyIndex;
 		cmdPoolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
 		VK_CHECK_RESULT(vkCreateCommandPool(device, &cmdPoolInfo, nullptr, &commandPool));
+	}
 
+	// Execute the compute workload  
+	void executeCompute()
+	{
 		/*
 			Prepare storage buffers
 		*/
@@ -573,33 +584,157 @@ public:
 		vkFreeMemory(device, hostMemory, nullptr);
 	}
 
+	// Constructor (now simplified)
+	VulkanExample()
+	{
+		// Initialize all handles to null
+		instance = VK_NULL_HANDLE;
+		physicalDevice = VK_NULL_HANDLE;
+		device = VK_NULL_HANDLE;
+		queueFamilyIndex = 0;
+		pipelineCache = VK_NULL_HANDLE;
+		queue = VK_NULL_HANDLE;
+		commandPool = VK_NULL_HANDLE;
+		commandBuffer = VK_NULL_HANDLE;
+		fence = VK_NULL_HANDLE;
+		descriptorPool = VK_NULL_HANDLE;
+		descriptorSetLayout = VK_NULL_HANDLE;
+		descriptorSet = VK_NULL_HANDLE;
+		pipelineLayout = VK_NULL_HANDLE;
+		pipeline = VK_NULL_HANDLE;
+		shaderModule = VK_NULL_HANDLE;
+	}
+
+	// Run the complete compute example
+	void runComputeExample()
+	{
+		LOG("Running headless compute example\n");
+		
+		initVulkan();
+		executeCompute();
+	}
+
+	// Cleanup Vulkan resources (for stress testing between cycles)
+	void cleanup()
+	{
+		if (device != VK_NULL_HANDLE) {
+			vkDeviceWaitIdle(device);
+			
+			if (pipelineLayout != VK_NULL_HANDLE) {
+				vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
+				pipelineLayout = VK_NULL_HANDLE;
+			}
+			if (descriptorSetLayout != VK_NULL_HANDLE) {
+				vkDestroyDescriptorSetLayout(device, descriptorSetLayout, nullptr);
+				descriptorSetLayout = VK_NULL_HANDLE;
+			}
+			if (descriptorPool != VK_NULL_HANDLE) {
+				vkDestroyDescriptorPool(device, descriptorPool, nullptr);
+				descriptorPool = VK_NULL_HANDLE;
+			}
+			if (pipeline != VK_NULL_HANDLE) {
+				vkDestroyPipeline(device, pipeline, nullptr);
+				pipeline = VK_NULL_HANDLE;
+			}
+			if (pipelineCache != VK_NULL_HANDLE) {
+				vkDestroyPipelineCache(device, pipelineCache, nullptr);
+				pipelineCache = VK_NULL_HANDLE;
+			}
+			if (fence != VK_NULL_HANDLE) {
+				vkDestroyFence(device, fence, nullptr);
+				fence = VK_NULL_HANDLE;
+			}
+			if (commandPool != VK_NULL_HANDLE) {
+				vkDestroyCommandPool(device, commandPool, nullptr);
+				commandPool = VK_NULL_HANDLE;
+			}
+			if (shaderModule != VK_NULL_HANDLE) {
+				vkDestroyShaderModule(device, shaderModule, nullptr);
+				shaderModule = VK_NULL_HANDLE;
+			}
+			
+			vkDestroyDevice(device, nullptr);
+			device = VK_NULL_HANDLE;
+		}
+		
+		if (instance != VK_NULL_HANDLE) {
+#if DEBUG
+			if (debugReportCallback) {
+				PFN_vkDestroyDebugReportCallbackEXT vkDestroyDebugReportCallback = reinterpret_cast<PFN_vkDestroyDebugReportCallbackEXT>(vkGetInstanceProcAddr(instance, "vkDestroyDebugReportCallbackEXT"));
+				if (vkDestroyDebugReportCallback) {
+					vkDestroyDebugReportCallback(instance, debugReportCallback, nullptr);
+				}
+				debugReportCallback = VK_NULL_HANDLE;
+			}
+#endif
+			vkDestroyInstance(instance, nullptr);
+			instance = VK_NULL_HANDLE;
+		}
+		
+		// Reset other handles
+		physicalDevice = VK_NULL_HANDLE;
+		queue = VK_NULL_HANDLE;
+		commandBuffer = VK_NULL_HANDLE;
+		descriptorSet = VK_NULL_HANDLE;
+		queueFamilyIndex = 0;
+	}
+
 	~VulkanExample()
 	{
-		vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
-		vkDestroyDescriptorSetLayout(device, descriptorSetLayout, nullptr);
-		vkDestroyDescriptorPool(device, descriptorPool, nullptr);
-		vkDestroyPipeline(device, pipeline, nullptr);
-		vkDestroyPipelineCache(device, pipelineCache, nullptr);
-		vkDestroyFence(device, fence, nullptr);
-		vkDestroyCommandPool(device, commandPool, nullptr);
-		vkDestroyShaderModule(device, shaderModule, nullptr);
-		vkDestroyDevice(device, nullptr);
-#if DEBUG
-		if (debugReportCallback) {
-			PFN_vkDestroyDebugReportCallbackEXT vkDestroyDebugReportCallback = reinterpret_cast<PFN_vkDestroyDebugReportCallbackEXT>(vkGetInstanceProcAddr(instance, "vkDestroyDebugReportCallbackEXT"));
-			assert(vkDestroyDebugReportCallback);
-			vkDestroyDebugReportCallback(instance, debugReportCallback, nullptr);
-		}
-#endif
-		vkDestroyInstance(instance, nullptr);
+		cleanup();
 	}
 };
+
+// Stress test function that runs a single cycle
+void runSingleStressTestCycle(int cycleNumber)
+{
+	LOG("Starting stress test cycle %d/%d\n", cycleNumber + 1, STRESS_TEST_CYCLES);
+	
+	auto startTime = std::chrono::high_resolution_clock::now();
+	
+	try {
+		VulkanExample* vulkanExample = new VulkanExample();
+		vulkanExample->runComputeExample();
+		vulkanExample->cleanup();
+		delete vulkanExample;
+		
+	} catch (const std::exception& e) {
+		LOG("Exception in cycle %d: %s\n", cycleNumber + 1, e.what());
+	} catch (...) {
+		LOG("Unknown error in cycle %d\n", cycleNumber + 1);
+	}
+	
+	auto endTime = std::chrono::high_resolution_clock::now();
+	auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(endTime - startTime);
+	
+	LOG("Completed cycle %d in %lldms\n", cycleNumber + 1, duration.count());
+}
+
+// Main stress test function
+void runStressTest()
+{
+	LOG("Starting Vulkan Compute Headless Stress Test - %d cycles\n", STRESS_TEST_CYCLES);
+	
+	auto overallStartTime = std::chrono::high_resolution_clock::now();
+	
+	for (int i = 0; i < STRESS_TEST_CYCLES; i++) {
+		runSingleStressTestCycle(i);
+		
+		// Small delay between cycles to allow system to stabilize
+		std::this_thread::sleep_for(std::chrono::milliseconds(50));
+	}
+	
+	auto overallEndTime = std::chrono::high_resolution_clock::now();
+	auto totalDuration = std::chrono::duration_cast<std::chrono::milliseconds>(overallEndTime - overallStartTime);
+	
+	LOG("Stress test completed! Total time: %lldms\n", totalDuration.count());
+	LOG("Average time per cycle: %lldms\n", totalDuration.count() / STRESS_TEST_CYCLES);
+}
 
 #if defined(VK_USE_PLATFORM_ANDROID_KHR)
 void handleAppCommand(android_app * app, int32_t cmd) {
 	if (cmd == APP_CMD_INIT_WINDOW) {
-		VulkanExample *vulkanExample = new VulkanExample();
-		delete(vulkanExample);
+		runStressTest();
 		ANativeActivity_finish(app->activity);
 	}
 }
@@ -627,10 +762,12 @@ int main(int argc, char* argv[]) {
 		std::cin.get();
 		return 0;
 	}
-	VulkanExample *vulkanExample = new VulkanExample();
+	
+	// Run stress test instead of single example
+	runStressTest();
+	
 	std::cout << "Finished. Press enter to terminate...";
 	std::cin.get();
-	delete(vulkanExample);
 	return 0;
 }
 #endif
